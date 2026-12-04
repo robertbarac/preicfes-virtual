@@ -480,8 +480,11 @@ class DescargarResultadosRealesPDFView(DescargarResultadosPDFView):
     use_real_scores = True
 
 
-class DescargarResultadoIndividualPDFView(LoginRequiredMixin, View):
-    """Genera el PDF de resultado individual de un ResultadoSimulacro por su PK."""
+class DescargarResultadoIndividualPDFView(View):
+    """Genera el PDF de resultado individual de un ResultadoSimulacro por su PK.
+    - Usuarios autenticados: previsualización (inline).
+    - Usuarios no autenticados (consulta pública): descarga directa (attachment).
+    """
     
     def get(self, request, resultado_pk):
         res = get_object_or_404(
@@ -489,20 +492,27 @@ class DescargarResultadoIndividualPDFView(LoginRequiredMixin, View):
             pk=resultado_pk
         )
         
-        # Validación de cartera para estudiantes
-        if not request.user.is_staff and not request.user.is_superuser:
+        # Validación de cartera para estudiantes y consulta pública (solo staff/superuser quedan exentos)
+        es_staff_o_super = request.user.is_authenticated and (request.user.is_staff or request.user.is_superuser)
+        if not es_staff_o_super:
             from cartera.utils import evaluar_bloqueo_cartera
-            bloqueo = evaluar_bloqueo_cartera(alumno=res.alumno, user=request.user)
+            bloqueo = evaluar_bloqueo_cartera(
+                alumno=res.alumno,
+                user=request.user if request.user.is_authenticated else None
+            )
             if bloqueo['bloquear']:
                 messages.error(request, "El acceso al informe individual de este simulacro está restringido por compromisos pendientes en Cartera.")
-                return redirect('evaluaciones:mis_notas')
+                if request.user.is_authenticated:
+                    return redirect('evaluaciones:mis_notas')
+                return redirect(f"/consulta/?identificacion={res.alumno.identificacion}")
 
         sim_nombre = res.simulacro.nombre
         nombre_alumno = f"{res.alumno.primer_apellido} {res.alumno.segundo_apellido} {res.alumno.nombres}".strip()
         filename = f"Resultado_{nombre_alumno}_{sim_nombre}.pdf"
         
+        disposition = 'inline' if request.user.is_authenticated else 'attachment'
         response = HttpResponse(content_type='application/pdf')
-        response['Content-Disposition'] = f'inline; filename="{filename}"'
+        response['Content-Disposition'] = f'{disposition}; filename="{filename}"'
         
         doc = SimpleDocTemplate(
             response, pagesize=landscape(LETTER),
