@@ -144,13 +144,10 @@ def generar_fechas_pago(fecha_inicio, fecha_fin, frecuencia_pago, valor_total):
 def evaluar_bloqueo_cartera(alumno=None, user=None, identificacion=None):
     """
     Evalúa si un estudiante tiene bloqueo de resultados de simulacros por cartera.
-    Condición 1: Tiene al menos una cuota vencida sin pagar (estado 'vencida' con saldo > 0,
-                 o fecha_vencimiento < hoy sin abonos).
-    Condición 2: No tiene vencidas sin pagar, pero tiene cuotas pagadas parciales cuya
-                 fecha_vencimiento < hoy (ya vencidas) y la suma de montos de cuotas causadas
-                 (fecha_vencimiento < hoy) pagadas/parciales > suma de sus montos abonados.
-    Nota: Los abonos parciales en cuotas futuras (fecha_vencimiento >= hoy) NO bloquean,
-          permitiendo que los estudiantes que adelantan pagos puedan ver sus resultados.
+    Regla de directiva:
+    - NO mostrar resultados si tiene al menos una cuota vencida
+      (estado == 'vencida' con saldo > 0, o fecha_vencimiento < hoy sin abonos).
+    - Caso contrario, MOSTRAR resultados.
     """
     import re
     from django.utils import timezone
@@ -235,55 +232,19 @@ def evaluar_bloqueo_cartera(alumno=None, user=None, identificacion=None):
         if deuda.saldo_pendiente is not None and deuda.saldo_pendiente <= 0:
             return resultado
 
-        # Calcular el monto real exigible hasta hoy (evitando doble conteo cuando
-        # CuotaUpdateView transfirió el saldo de una cuota parcial a la siguiente,
-        # y respetando excedentes ya descontados de cuotas siguientes).
-        exigible_a_hoy = 0
-        for i, c in enumerate(cuotas):
-            if today > c.fecha_vencimiento:
-                es_parcial = (c.estado == 'pagada_parcial') or (0 < c.monto_abonado < c.monto)
-                siguiente = cuotas[i + 1] if i + 1 < len(cuotas) else None
-                if es_parcial and siguiente is not None and today > siguiente.fecha_vencimiento:
-                    # El faltante de esta cuota ya fue sumado en `siguiente.monto`
-                    exigible_a_hoy += c.monto_abonado
-                else:
-                    exigible_a_hoy += max(c.monto, c.monto_abonado)
-
-        # Si el total abonado por el alumno (incluyendo adelantos o pagos en cuotas
-        # siguientes) ya cubre todo lo exigible hasta hoy, NO debe bloquearse.
-        if total_abonado >= exigible_a_hoy:
-            for c in cuotas:
-                if c.estado_calculado == "Parcial (Vencida)":
-                    c.estado_calculado = "Parcial (Cubierta)"
-                    c.badge_color = "bg-emerald-100 text-emerald-800 border-emerald-200"
-            return resultado
-
-        # Condición 1: Tiene al menos una cuota vencida sin pagar
+        # Única condición de bloqueo: tiene al menos una cuota vencida
         cuotas_vencidas = [
             c for c in cuotas 
-            if (today > c.fecha_vencimiento and c.saldo_restante > 0 and c.monto_abonado == 0)
-            or (c.estado == 'vencida' and c.saldo_restante > 0 and today > c.fecha_vencimiento)
+            if (c.estado == 'vencida' and c.saldo_restante > 0)
+            or (today > c.fecha_vencimiento and c.saldo_restante > 0 and c.monto_abonado == 0)
         ]
         tiene_cuotas_vencidas = len(cuotas_vencidas) > 0
         resultado['tiene_cuotas_vencidas'] = tiene_cuotas_vencidas
-
-        # Condición 2: Cuotas pagadas parciales YA VENCIDAS (fecha_vencimiento < hoy)
-        cuotas_parciales_vencidas = [
-            c for c in cuotas
-            if (c.estado == 'pagada_parcial' or (0 < c.monto_abonado < c.monto))
-            and today > c.fecha_vencimiento
-        ]
-        resultado['suma_montos_pagadas_o_parciales'] = exigible_a_hoy
-        resultado['suma_abonados_pagadas_o_parciales'] = total_abonado
 
         if tiene_cuotas_vencidas:
             resultado['bloquear'] = True
             resultado['motivo'] = 'cuotas_vencidas'
             resultado['cuotas_afectadas'] = cuotas_vencidas
-        elif cuotas_parciales_vencidas and total_abonado < exigible_a_hoy:
-            resultado['bloquear'] = True
-            resultado['motivo'] = 'pagadas_parciales'
-            resultado['cuotas_afectadas'] = cuotas_parciales_vencidas
 
     except Exception:
         pass

@@ -459,6 +459,9 @@
         <div class="overflow-x-auto pt-2">
             <h3 class="text-xs font-bold text-indigo-700 uppercase tracking-wider mb-2">Simulacros Virtuales Realizados
             </h3>
+            {% if bloquear_simulacros_por_cartera %}
+                {% include 'academico/partials/simulacros_bloqueados_cartera.html' %}
+            {% else %}
             <table class="min-w-full divide-y divide-slate-100 text-xs">
                 <thead>
                     <tr
@@ -487,6 +490,7 @@
                     {% endfor %}
                 </tbody>
             </table>
+            {% endif %}
         </div>
         {% endif %}
     </div>

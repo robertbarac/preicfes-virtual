@@ -517,4 +517,22 @@ class SimulacroResultadoView(LoginRequiredMixin, SimulacroAccessMixin, DetailVie
             })
 
         context['desglose_sesiones'] = desglose_sesiones
+
+        # Evaluar bloqueo por cartera (regla: bloquear si tiene al menos una cuota vencida)
+        user = self.request.user
+        bloquear_cartera = False
+        if not user.is_staff and not user.is_superuser:
+            from cartera.utils import evaluar_bloqueo_cartera
+            alumno = getattr(user, 'perfil_alumno', None)
+            bloqueo_info = evaluar_bloqueo_cartera(alumno=alumno, user=user)
+            bloquear_cartera = bloqueo_info['bloquear']
+            context.update({
+                'deuda': bloqueo_info['deuda'],
+                'cuotas': bloqueo_info['cuotas'],
+                'motivo_bloqueo_simulacros': bloqueo_info['motivo'],
+                'cuotas_afectadas_simulacros': bloqueo_info['cuotas_afectadas'],
+                'tiene_cuotas_vencidas': bloqueo_info['tiene_cuotas_vencidas'],
+                'total_simulacros_evaluados': IntentoSimulacro.objects.filter(usuario=user, fecha_fin__isnull=False).count(),
+            })
+        context['bloquear_simulacros_por_cartera'] = bloquear_cartera
         return context

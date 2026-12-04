@@ -4,6 +4,9 @@
 
 {% block content %}
 <div class="max-w-4xl mx-auto my-10 space-y-6">
+    {% if bloquear_simulacros_por_cartera %}
+        {% include 'academico/partials/simulacros_bloqueados_cartera.html' %}
+    {% else %}
 
     <!-- ── Encabezado global ── -->
     <div class="bg-white shadow-xl rounded-2xl overflow-hidden border border-gray-100">
@@ -131,6 +134,7 @@
         </div>
         {% endfor %}
     </div>
+    {% endif %}
     {% endif %}
 
     <div class="text-center pb-4">
