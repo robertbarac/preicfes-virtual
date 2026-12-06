@@ -256,7 +256,13 @@ class TallerResolverView(LoginRequiredMixin, ProgramaVisibilidadMixin, TemplateV
         context = super().get_context_data(**kwargs)
         taller = get_object_or_404(Taller, pk=self.kwargs['pk'])
         context['taller'] = taller
-        preguntas_taller = taller.preguntas_taller.select_related('pregunta').all()
+        preguntas_taller = taller.preguntas_taller.select_related(
+            'pregunta', 'pregunta__tema', 'pregunta__bloque_contexto'
+        ).prefetch_related(
+            'pregunta__opciones',
+            'pregunta__imagenes',
+            'pregunta__bloque_contexto__imagenes'
+        ).all()
         context['preguntas'] = preguntas_taller
         context['grupos'] = agrupar_por_bloque(preguntas_taller, get_pregunta=lambda pt: pt.pregunta)
         
@@ -360,10 +366,24 @@ class TallerIntentoDetailView(LoginRequiredMixin, DetailView):
         )
         opciones_correctas_dict = {oc.pregunta_id: oc for oc in opciones_correctas_qs}
         
-        # Verificar intentos restantes para ver si mostramos la respuesta correcta
-        intentos_realizados = IntentoTaller.objects.filter(usuario=self.request.user, taller=taller).count()
-        mostrar_respuestas = self.request.user.is_staff or (intentos_realizados >= taller.intentos_permitidos)
+        # Verificar si mostramos la respuesta correcta (solucionario):
+        # - Docentes / staff / superuser siempre ven respuestas.
+        # - Si el intento corresponde a una clase presencial (`intento.clase`):
+        #   se rige por `clase.taller_notas_liberadas` (al liberar notas el profe,
+        #   se muestran las respuestas correctas aunque `taller.intentos_permitidos > 1`).
+        # - Si es taller virtual (sin clase presencial):
+        #   se muestran al agotar `taller.intentos_permitidos`.
+        if es_personal_docente_o_staff(self.request.user):
+            mostrar_respuestas = True
+        elif intento.clase_id:
+            mostrar_respuestas = bool(intento.clase.taller_notas_liberadas)
+        else:
+            intentos_realizados = IntentoTaller.objects.filter(
+                usuario=self.request.user, taller=taller, fecha_fin__isnull=False
+            ).count()
+            mostrar_respuestas = intentos_realizados >= taller.intentos_permitidos
         context['mostrar_respuestas'] = mostrar_respuestas
+        context['es_taller_presencial'] = bool(intento.clase_id)
 
         # Estructurar los datos para la plantilla
         detalles_preguntas = []
@@ -401,9 +421,17 @@ class TallerSolucionView(LoginRequiredMixin, DetailView):
     def dispatch(self, request, *args, **kwargs):
         taller = self.get_object()
         
-        if not request.user.is_staff:
-            intentos_realizados = IntentoTaller.objects.filter(usuario=request.user, taller=taller).count()
-            if intentos_realizados < taller.intentos_permitidos:
+        if not es_personal_docente_o_staff(request.user):
+            tiene_liberacion_presencial = IntentoTaller.objects.filter(
+                usuario=request.user,
+                taller=taller,
+                fecha_fin__isnull=False,
+                clase__taller_notas_liberadas=True
+            ).exists()
+            intentos_realizados = IntentoTaller.objects.filter(
+                usuario=request.user, taller=taller, fecha_fin__isnull=False
+            ).count()
+            if not tiene_liberacion_presencial and intentos_realizados < taller.intentos_permitidos:
                 messages.warning(request, f"¡Atención! La solución oficial solo estará disponible cuando consumas tus {taller.intentos_permitidos} intentos permitidos.")
                 return redirect('evaluaciones:taller_detail', pk=taller.pk)
                 

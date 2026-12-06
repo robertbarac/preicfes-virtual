@@ -40,7 +40,11 @@
             </div>
             <div class="ml-3">
                 <p class="text-sm text-yellow-800 font-medium">
-                    Tienes intentos disponibles. Las respuestas correctas de este taller se revelarán únicamente cuando hayas agotado la totalidad de tus intentos permitidos ({{ taller.intentos_permitidos }} intentos).
+                    {% if es_taller_presencial %}
+                        Las respuestas correctas y el solucionario de este taller presencial se revelarán en cuanto tu profesor libere las notas de la clase.
+                    {% else %}
+                        Tienes intentos disponibles. Las respuestas correctas de este taller se revelarán únicamente cuando hayas agotado la totalidad de tus intentos permitidos ({{ taller.intentos_permitidos }} intentos).
+                    {% endif %}
                 </p>
             </div>
         </div>
@@ -110,17 +114,17 @@
                     {% for opcion in opciones %}
                         <div class="relative flex rounded-lg border p-4 shadow-sm 
                             {% if mostrar_respuestas %}
-                                {% if opcion.es_correcta and respuesta and respuesta.opcion_seleccionada == opcion %}
+                                {% if opcion.es_correcta and respuesta and respuesta.opcion_seleccionada_id == opcion.id %}
                                     bg-green-50 border-green-500
                                 {% elif opcion.es_correcta %}
                                     bg-green-50 border-green-400 border-dashed
-                                {% elif respuesta and respuesta.opcion_seleccionada == opcion %}
+                                {% elif respuesta and respuesta.opcion_seleccionada_id == opcion.id %}
                                     bg-red-50 border-red-500
                                 {% else %}
                                     bg-white border-gray-200 opacity-60
                                 {% endif %}
                             {% else %}
-                                {% if respuesta and respuesta.opcion_seleccionada == opcion %}
+                                {% if respuesta and respuesta.opcion_seleccionada_id == opcion.id %}
                                     bg-indigo-50 border-indigo-300
                                 {% else %}
                                     bg-white border-gray-200 opacity-60
@@ -131,17 +135,17 @@
                                 <!-- Indicador Visual -->
                                 <div class="w-6 h-6 mr-4 flex-shrink-0 flex items-center justify-center rounded-full 
                                     {% if mostrar_respuestas %}
-                                        {% if opcion.es_correcta and respuesta and respuesta.opcion_seleccionada == opcion %}
+                                        {% if opcion.es_correcta and respuesta and respuesta.opcion_seleccionada_id == opcion.id %}
                                             bg-green-500 text-white
                                         {% elif opcion.es_correcta %}
                                             bg-green-200 text-green-700
-                                        {% elif respuesta and respuesta.opcion_seleccionada == opcion %}
+                                        {% elif respuesta and respuesta.opcion_seleccionada_id == opcion.id %}
                                             bg-red-500 text-white
                                         {% else %}
                                             bg-gray-200 text-gray-400
                                         {% endif %}
                                     {% else %}
-                                        {% if respuesta and respuesta.opcion_seleccionada == opcion %}
+                                        {% if respuesta and respuesta.opcion_seleccionada_id == opcion.id %}
                                             bg-indigo-500 text-white
                                         {% else %}
                                             bg-gray-200 text-gray-400
@@ -151,13 +155,13 @@
                                     {% if mostrar_respuestas %}
                                         {% if opcion.es_correcta %}
                                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
-                                        {% elif respuesta and respuesta.opcion_seleccionada == opcion %}
+                                        {% elif respuesta and respuesta.opcion_seleccionada_id == opcion.id %}
                                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
                                         {% else %}
                                             <div class="w-1.5 h-1.5 bg-gray-400 rounded-full"></div>
                                         {% endif %}
                                     {% else %}
-                                        {% if respuesta and respuesta.opcion_seleccionada == opcion %}
+                                        {% if respuesta and respuesta.opcion_seleccionada_id == opcion.id %}
                                             <div class="w-2.5 h-2.5 bg-white rounded-full"></div>
                                         {% else %}
                                             <div class="w-1.5 h-1.5 bg-gray-400 rounded-full"></div>
@@ -167,12 +171,12 @@
                                 
                                 <div class="flex-1">
                                     {% if opcion.texto %}
-                                        <span class="block text-gray-900 font-medium {% if not mostrar_respuestas %}{% if not respuesta.opcion_seleccionada == opcion %}text-gray-500{% endif %}{% elif not opcion.es_correcta and not respuesta.opcion_seleccionada == opcion %}text-gray-500{% endif %}">
+                                        <span class="block text-gray-900 font-medium {% if not mostrar_respuestas %}{% if not respuesta or respuesta.opcion_seleccionada_id != opcion.id %}text-gray-500{% endif %}{% elif not opcion.es_correcta and not respuesta or not opcion.es_correcta and respuesta.opcion_seleccionada_id != opcion.id %}text-gray-500{% endif %}">
                                             {{ opcion.texto|safe }}
                                         </span>
                                     {% endif %}
                                     {% if opcion.imagen %}
-                                        <div class="mt-2 text-center bg-white rounded p-1 inline-block border {% if mostrar_respuestas %}{% if opcion.es_correcta %}border-green-200{% elif respuesta and respuesta.opcion_seleccionada == opcion %}border-red-200{% else %}border-gray-100{% endif %}{% else %}border-gray-100{% endif %}">
+                                        <div class="mt-2 text-center bg-white rounded p-1 inline-block border {% if mostrar_respuestas %}{% if opcion.es_correcta %}border-green-200{% elif respuesta and respuesta.opcion_seleccionada_id == opcion.id %}border-red-200{% else %}border-gray-100{% endif %}{% else %}border-gray-100{% endif %}">
                                             <img src="{{ opcion.imagen.url }}" alt="Imagen de opción" class="max-w-xs h-auto rounded">
                                         </div>
                                     {% endif %}
@@ -180,15 +184,17 @@
 
                                 <!-- Etiquetas Laterales -->
                                 <div class="ml-4 flex flex-col items-end space-y-1">
-                                    {% if respuesta and respuesta.opcion_seleccionada == opcion %}
+                                    {% if respuesta and respuesta.opcion_seleccionada_id == opcion.id %}
                                         <span class="text-xs font-bold px-2 py-1 rounded uppercase tracking-wider {% if mostrar_respuestas %}{% if opcion.es_correcta %}bg-green-100 text-green-800{% else %}bg-red-100 text-red-800{% endif %}{% else %}bg-indigo-100 text-indigo-800{% endif %}">
                                             Tu respuesta
                                         </span>
                                     {% endif %}
-                                    {% if mostrar_respuestas and opcion.es_correcta and not respuesta.opcion_seleccionada == opcion %}
+                                    {% if mostrar_respuestas and opcion.es_correcta %}
+                                        {% if not respuesta or respuesta.opcion_seleccionada_id != opcion.id %}
                                         <span class="text-xs font-bold px-2 py-1 rounded bg-green-100 text-green-800 uppercase tracking-wider">
                                             Respuesta Correcta
                                         </span>
+                                        {% endif %}
                                     {% endif %}
                                 </div>
                             </div>
@@ -202,11 +208,18 @@
         {% endfor %}
     </div>
 
-    <div class="mt-10 text-center">
+    <div class="mt-10 text-center flex justify-center gap-3 flex-wrap">
+        {% if es_taller_presencial %}
+        <a href="{% url 'mis_clases_presenciales' %}" class="inline-flex items-center text-white font-bold bg-indigo-600 hover:bg-indigo-700 px-6 py-3 rounded-lg shadow-sm hover:shadow transition-all">
+            <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
+            Volver a Mis Clases
+        </a>
+        {% else %}
         <a href="{% url 'evaluaciones:taller_detail' intento.taller.pk %}" class="inline-flex items-center text-gray-600 hover:text-gray-900 font-bold bg-white border border-gray-300 px-6 py-3 rounded-lg shadow-sm hover:shadow transition-all">
             <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
             Volver al Taller
         </a>
+        {% endif %}
     </div>
 </div>
 {% endblock %}

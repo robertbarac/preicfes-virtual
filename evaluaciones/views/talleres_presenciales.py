@@ -1,3 +1,4 @@
+import json
 from django.views.generic import ListView, TemplateView
 from django.shortcuts import get_object_or_404, redirect
 from django.contrib.auth.mixins import LoginRequiredMixin
@@ -217,6 +218,13 @@ class TallerPresencialEjecutarView(LoginRequiredMixin, TemplateView):
         entregado = bool(intento and intento.fecha_fin)
         modo_lectura_socializacion = (entregado or clase.taller_cerrado) and not clase.taller_notas_liberadas and not modo_vista_previa
 
+        # Respuestas guardadas del intento (para marcar lo que respondió el alumno en modo lectura/socialización)
+        respuestas_guardadas = {}
+        if intento:
+            for r in intento.respuestas.all():
+                if r.opcion_seleccionada_id:
+                    respuestas_guardadas[str(r.pregunta_id)] = str(r.opcion_seleccionada_id)
+
         context.update({
             'clase': clase,
             'taller': taller,
@@ -226,6 +234,7 @@ class TallerPresencialEjecutarView(LoginRequiredMixin, TemplateView):
             'entregado': entregado,
             'modo_lectura_socializacion': modo_lectura_socializacion,
             'modo_vista_previa': modo_vista_previa,
+            'respuestas_guardadas_json': json.dumps(respuestas_guardadas),
             'titulo': f'Taller Presencial: {taller.titulo} — {clase.materia.nombre}'
         })
         return context

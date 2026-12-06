@@ -131,6 +131,10 @@
                                 <div class="p-3 bg-amber-50 border border-amber-200 rounded-xl text-center text-xs text-amber-800 font-medium flex items-center justify-center gap-2">
                                     <span>🔒 Taller Bloqueado: El profesor debe confirmar tu asistencia como "Presente".</span>
                                 </div>
+                            {% elif clase.taller_cerrado %}
+                                <div class="p-3 bg-rose-50 border border-rose-200 rounded-xl text-center text-xs text-rose-800 font-medium flex items-center justify-center gap-2">
+                                    <span>🔴 El docente ha cerrado la recepción de respuestas para este taller.</span>
+                                </div>
                             {% elif tiempo_expirado %}
                                 <div class="p-3 bg-rose-50 border border-rose-200 rounded-xl text-center text-xs text-rose-800 font-medium flex items-center justify-center gap-2">
                                     <span>⏳ El tiempo asignado a esta clase presencial ha finalizado.</span>
