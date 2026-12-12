@@ -251,3 +251,87 @@ def evaluar_bloqueo_cartera(alumno=None, user=None, identificacion=None):
 
     return resultado
 
+
+def formatear_cop(valor):
+    """Formatea un valor numérico en pesos colombianos con punto de miles (ej: $120.000)."""
+    try:
+        entero = int(round(float(valor)))
+    except (TypeError, ValueError):
+        entero = 0
+    return f"${entero:,}".replace(",", ".")
+
+
+def generar_mensaje_cobro_whatsapp(alumno, cuotas_vencidas, today=None):
+    """
+    Construye y codifica para URL el mensaje dinámico de cobro por WhatsApp
+    usando 'cartera/whatsapp_message_template.txt'.
+    - Si tiene 1 cuota vencida: lo redacta en singular con fecha y días vencida.
+    - Si tiene varias cuotas vencidas: las lista una por una con viñetas (fecha, valor y días vencida).
+    """
+    from urllib.parse import quote
+    from django.utils import timezone
+    from django.template.loader import render_to_string
+
+    ahora_local = timezone.localtime(timezone.now())
+    if today is None:
+        today = ahora_local.date()
+
+    hora = ahora_local.hour
+    if hora < 12:
+        saludo = "🌞 ¡Muy buenos días!"
+    elif hora < 18:
+        saludo = "🌞 ¡Muy buenas tardes!"
+    else:
+        saludo = "🌙 ¡Muy buenas noches!"
+
+    partes_nombre = [alumno.nombres, alumno.primer_apellido, alumno.segundo_apellido]
+    nombre_completo = " ".join(p.strip() for p in partes_nombre if p and str(p).strip()).upper()
+
+    cuotas_ordenadas = sorted(
+        list(cuotas_vencidas),
+        key=lambda c: c.fecha_vencimiento or today
+    )
+
+    total_vencido = 0
+    items_vencidos = []
+    for c in cuotas_ordenadas:
+        saldo_cuota = max(0, (c.monto or 0) - (c.monto_abonado or 0))
+        if saldo_cuota <= 0:
+            continue
+        total_vencido += saldo_cuota
+        fecha_str = c.fecha_vencimiento.strftime('%d/%m/%Y') if c.fecha_vencimiento else 'N/A'
+        dias = max(0, (today - c.fecha_vencimiento).days) if c.fecha_vencimiento else 0
+        dias_label = f"{dias} {'día' if dias == 1 else 'días'} vencida"
+        items_vencidos.append({
+            'fecha_str': fecha_str,
+            'saldo_fmt': formatear_cop(saldo_cuota),
+            'dias': dias,
+            'dias_label': dias_label,
+        })
+
+    if len(items_vencidos) == 1:
+        item = items_vencidos[0]
+        detalle_vencidas = f"correspondiente a la cuota del *{item['fecha_str']}* ({item['dias_label']})."
+    elif len(items_vencidos) > 1:
+        lineas = [
+            f"• Cuota del {item['fecha_str']}: *{item['saldo_fmt']}* ({item['dias_label']})"
+            for item in items_vencidos
+        ]
+        detalle_vencidas = "correspondiente a:\n" + "\n".join(lineas)
+    else:
+        detalle_vencidas = "correspondiente a cuotas vencidas pendientes."
+
+    max_dias = max((item['dias'] for item in items_vencidos), default=0)
+
+    contexto = {
+        'saludo': saludo,
+        'nombre_completo': nombre_completo,
+        'total_vencido_fmt': formatear_cop(total_vencido),
+        'detalle_vencidas': detalle_vencidas,
+        'dias_atraso': max_dias,
+        'total_cuotas': len(items_vencidos),
+    }
+
+    texto = render_to_string('cartera/whatsapp_message_template.txt', contexto).strip()
+    return quote(texto, safe='')
+

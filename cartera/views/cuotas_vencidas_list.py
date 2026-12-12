@@ -6,6 +6,7 @@ from datetime import timedelta
 from django.template.loader import render_to_string
 
 from cartera.models import Cuota
+from cartera.utils import generar_mensaje_cobro_whatsapp
 
 def make_accent_insensitive_regex(term):
     mapping = {
@@ -169,33 +170,33 @@ class CuotasVencidasListView(LoginRequiredMixin, UserPassesTestMixin, ListView):
             for item in overdue_stats
         }
         
+        # Obtener todas las cuotas vencidas agrupadas por alumno (solo para los alumnos de la página actual)
+        alumnos_pagina_ids = {cuota.deuda.alumno_id for cuota in context['cuotas']}
+        cuotas_vencidas_por_alumno = {}
+        if alumnos_pagina_ids:
+            for c_venc in Cuota.objects.filter(
+                deuda__alumno_id__in=alumnos_pagina_ids,
+                estado__in=['emitida', 'vencida'],
+                fecha_vencimiento__lt=today,
+            ).order_by('fecha_vencimiento'):
+                cuotas_vencidas_por_alumno.setdefault(c_venc.deuda.alumno_id, []).append(c_venc)
+
         # Agregar el mensaje preformateado y días de atraso a cada cuota
+        mensajes_cache = {}
         for cuota in context['cuotas']:
             alumno = cuota.deuda.alumno
-            cuota.dias_atraso = (timezone.localtime(timezone.now()).date() - cuota.fecha_vencimiento).days
+            cuota.dias_atraso = (today - cuota.fecha_vencimiento).days
             
             # Obtener estadísticas del alumno
             stats = stats_dict.get(alumno.id, {'count': 0, 'monto': 0})
             cuota.total_vencidas_count = stats['count']
             cuota.total_vencidas_monto = stats['monto']
 
-            # Renderizar el mensaje con los datos actuales
-            message_context = {
-                'nombres': alumno.nombres,
-                'primer_apellido': alumno.primer_apellido,
-                'segundo_apellido': alumno.segundo_apellido,
-                'fecha_vencimiento': cuota.fecha_vencimiento,
-                'dias_atraso': cuota.dias_atraso,
-                'monto': cuota.monto,
-                'monto_abonado': cuota.monto_abonado,
-                'saldo_pendiente': cuota.deuda.saldo_pendiente
-            }
-            
-            # Renderizar el template y codificar para URL
-            cuota.whatsapp_message = render_to_string(
-                'cartera/whatsapp_message_template.txt',
-                message_context
-            ).replace('\n', '%0A').replace(' ', '%20')
+            if alumno.id not in mensajes_cache:
+                vencidas_alumno = cuotas_vencidas_por_alumno.get(alumno.id) or [cuota]
+                mensajes_cache[alumno.id] = generar_mensaje_cobro_whatsapp(alumno, vencidas_alumno, today=today)
+
+            cuota.whatsapp_message = mensajes_cache[alumno.id]
         
         # Agregar filtros al contexto
         # Obtener parámetros GET actuales para query_string

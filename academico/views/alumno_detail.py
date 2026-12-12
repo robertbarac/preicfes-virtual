@@ -7,6 +7,7 @@ from django.template.loader import render_to_string
 
 from academico.models import Alumno, Asistencia, Nota, Inasistencia
 from cartera.models import Deuda, AcuerdoPago
+from cartera.utils import generar_mensaje_cobro_whatsapp
 
 class AlumnoDetailView(LoginRequiredMixin, DetailView):
     model = Alumno
@@ -118,26 +119,32 @@ class AlumnoDetailView(LoginRequiredMixin, DetailView):
         # Obtener cuotas
         try:
             deuda = alumno.deuda
-            cuotas = deuda.cuotas.all().order_by('fecha_vencimiento')
-            
-            # Agregar mensaje WhatsApp a cada cuota
+            cuotas = list(deuda.cuotas.all().order_by('fecha_vencimiento'))
+            today = timezone.localtime(timezone.now()).date()
+
+            # Actualizar el estado calculado en memoria para todas las cuotas primero
             for cuota in cuotas:
-                # Forzar la actualización del estado de la cuota según la fecha actual
                 if cuota.monto_abonado >= cuota.monto:
                     cuota.estado = "pagada"
                 elif cuota.monto_abonado > 0:
                     cuota.estado = "pagada_parcial"
-                elif timezone.localtime(timezone.now()).date() > cuota.fecha_vencimiento:
+                elif today > cuota.fecha_vencimiento:
                     cuota.estado = "vencida"
                 else:
                     cuota.estado = "emitida"
-                
-                alumno = cuota.deuda.alumno
-                
+
+            cuotas_vencidas_alumno = [c for c in cuotas if c.estado == "vencida"]
+            mensaje_vencidas = (
+                generar_mensaje_cobro_whatsapp(alumno, cuotas_vencidas_alumno, today=today)
+                if cuotas_vencidas_alumno else ""
+            )
+
+            # Agregar mensaje WhatsApp a cada cuota
+            for cuota in cuotas:
                 # Generar mensaje diferente según el estado de la cuota
                 if cuota.estado == "emitida":
                     # Para cuotas emitidas (próximos pagos): calcular días restantes
-                    cuota.dias_restantes = (cuota.fecha_vencimiento - timezone.localtime(timezone.now()).date()).days
+                    cuota.dias_restantes = (cuota.fecha_vencimiento - today).days
                     
                     # Renderizar el mensaje con los datos actuales
                     message_context = {
@@ -156,26 +163,9 @@ class AlumnoDetailView(LoginRequiredMixin, DetailView):
                     ).replace('\n', '%0A').replace(' ', '%20')
                 
                 elif cuota.estado == "vencida":
-                    # Para cuotas vencidas: calcular días de atraso
-                    cuota.dias_atraso = (timezone.localtime(timezone.now()).date() - cuota.fecha_vencimiento).days
-                    
-                    # Renderizar el mensaje con los datos actuales
-                    message_context = {
-                        'nombres': alumno.nombres,
-                        'primer_apellido': alumno.primer_apellido,
-                        'segundo_apellido': alumno.segundo_apellido,
-                        'fecha_vencimiento': cuota.fecha_vencimiento,
-                        'dias_atraso': cuota.dias_atraso,
-                        'monto': cuota.monto,
-                        'monto_abonado': cuota.monto_abonado,
-                        'saldo_pendiente': cuota.deuda.saldo_pendiente
-                    }
-                    
-                    # Renderizar el template y codificar para URL
-                    cuota.whatsapp_message = render_to_string(
-                        'cartera/whatsapp_message_template.txt',
-                        message_context
-                    ).replace('\n', '%0A').replace(' ', '%20')
+                    # Para cuotas vencidas: calcular días de atraso y usar mensaje consolidado dinámico
+                    cuota.dias_atraso = (today - cuota.fecha_vencimiento).days
+                    cuota.whatsapp_message = mensaje_vencidas
             # Preparar datos de acuerdos para JSON
             acuerdos_data = {}
             for cuota in cuotas:
